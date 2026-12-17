@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import type { ActionId, BodyStyle, Crop, Gender, HairStyle, HandMode, PropKind } from "../types";
-import { createEarGeometry, createSculptedHeadGeometry } from "./head";
+import { createEarGeometry, createNeckGeometry, createSculptedHeadGeometry } from "./head";
 import { buildHeadTextures } from "./headTexture";
 import { createHair } from "./hair";
 import { solveArm, solveSitLeg } from "./ik";
 import { createDrink, createFlower } from "./props";
 import { disposeObject } from "./gltf";
+import { applyPbr, fabricOutfitPbr } from "./textures";
 
 export type Appearance = {
   gender: Gender;
@@ -66,25 +67,26 @@ function metricsOf(gender: Gender, body: BodyStyle) {
   const bulk = body === "slim" ? 0.9 : body === "sturdy" ? 1.14 : 1;
   const male = gender === "male";
   const female = gender === "female";
-  const shoulder = (male ? 0.4 : female ? 0.33 : 0.36) * bulk;
+  const shoulder = (male ? 0.42 : female ? 0.34 : 0.38) * bulk;
   return {
     shoulder,
-    hip: (male ? 0.29 : female ? 0.33 : 0.3) * bulk,
-    torsoR: (male ? 0.145 : female ? 0.122 : 0.132) * bulk,
-    chestR: (male ? 0.158 : female ? 0.138 : 0.146) * bulk,
-    thighR: 0.062 * bulk,
-    shinR: 0.05 * bulk,
-    armR: 0.038 * (body === "sturdy" ? 1.12 : 1),
+    hip: (male ? 0.3 : female ? 0.34 : 0.31) * bulk,
+    torsoR: (male ? 0.15 : female ? 0.124 : 0.136) * bulk,
+    chestR: (male ? 0.162 : female ? 0.14 : 0.15) * bulk,
+    thighR: 0.064 * bulk,
+    shinR: 0.052 * bulk,
+    armR: 0.036 * (body === "sturdy" ? 1.12 : body === "slim" ? 0.94 : 1),
     thighLen: male ? 0.42 : 0.39,
     shinLen: male ? 0.4 : 0.38,
-    upperLen: 0.24,
-    foreLen: 0.22,
+    upperLen: 0.25,
+    foreLen: 0.23,
     torsoY: 0.05,
-    torsoH: 0.26,
-    chestH: 0.15,
-    neckH: 0.07,
-    shoulderY: 0.05 + 0.26 + 0.15 * 0.62,
+    torsoH: 0.28,
+    chestH: 0.16,
+    neckH: 0.085,
+    shoulderY: 0.05 + 0.28 + 0.16 * 0.58,
     skirt: female,
+    jacket: !female,
     headScale: female ? 1.06 : male ? 1 : 1.03,
   };
 }
@@ -103,6 +105,44 @@ function blushMaterial(): THREE.MeshBasicMaterial {
   }
   const map = new THREE.CanvasTexture(canvas);
   return new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, opacity: 0 });
+}
+
+function enableMeshShadows(object: THREE.Object3D) {
+  object.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+  });
+}
+
+function addFingerHand(parent: THREE.Object3D, skin: THREE.Material, side: number) {
+  const palm = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.028, 3, 8), skin);
+  palm.scale.set(1.15, 0.72, 0.9);
+  palm.rotation.x = Math.PI / 2;
+  palm.position.set(0, -0.012, 0.01);
+  palm.castShadow = true;
+  parent.add(palm);
+
+  const fingerLens = [0.028, 0.034, 0.036, 0.032, 0.024];
+  const fingerOffsets = [-0.022, -0.01, 0.002, 0.014, 0.026];
+  for (let i = 0; i < 5; i += 1) {
+    const isThumb = i === 0;
+    const finger = new THREE.Mesh(
+      new THREE.CapsuleGeometry(isThumb ? 0.007 : 0.0055, fingerLens[i], 2, 6),
+      skin,
+    );
+    finger.castShadow = true;
+    if (isThumb) {
+      finger.position.set(side * 0.022, -0.004, 0.018);
+      finger.rotation.set(0.35, 0, side * -0.85);
+    } else {
+      finger.position.set(fingerOffsets[i] * 0.35 * side + fingerOffsets[i] * 0.55, -0.02, 0.028);
+      finger.rotation.set(1.05 + i * 0.03, side * 0.05, 0);
+    }
+    parent.add(finger);
+  }
 }
 
 export type Character = {
@@ -164,6 +204,7 @@ export function createCharacter(): Character {
     });
   }
 
+  /** Seat an uploaded/reconstructed GLB head on the neck (~0.24–0.28 m span). */
   function fitHead(object: THREE.Object3D) {
     object.position.set(0, 0, 0);
     object.rotation.set(0, 0, 0);
@@ -172,12 +213,16 @@ export function createCharacter(): Character {
     let box = new THREE.Box3().setFromObject(object);
     const size = box.getSize(new THREE.Vector3());
     const span = Math.max(size.x, size.y, size.z, 0.001);
-    object.scale.setScalar(0.25 / span);
+    // Target head height/width in meters for seating on the procedural neck.
+    const targetSpan = 0.26;
+    object.scale.setScalar(targetSpan / span);
     object.updateMatrixWorld(true);
     box = new THREE.Box3().setFromObject(object);
     object.position.x -= (box.min.x + box.max.x) / 2;
     object.position.z -= (box.min.z + box.max.z) / 2;
-    object.position.y -= box.min.y;
+    // Nest slightly into the collar so the neck seam reads continuous.
+    object.position.y -= box.min.y + 0.01;
+    enableMeshShadows(object);
   }
 
   function fitBody(object: THREE.Object3D) {
@@ -197,6 +242,7 @@ export function createCharacter(): Character {
     box = new THREE.Box3().setFromObject(object);
     object.position.x -= (box.min.x + box.max.x) / 2;
     object.position.z -= (box.min.z + box.max.z) / 2;
+    enableMeshShadows(object);
   }
 
   function attachCustom() {
@@ -228,29 +274,49 @@ export function createCharacter(): Character {
     }
     const m = metricsOf(appearance.gender, appearance.body);
     const shirtColor = new THREE.Color(appearance.outfit);
-    const pantsColor = shirtColor.clone().offsetHSL(0, -0.05, -0.2);
-    const shirt = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.78, metalness: 0.02 });
-    const pants = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.86 });
-    const shoes = new THREE.MeshStandardMaterial({ color: "#241c18", roughness: 0.62 });
-    const skin = new THREE.MeshStandardMaterial({ color: "#e0b197", roughness: 0.58 });
+    const pantsColor = shirtColor.clone().offsetHSL(0, -0.08, -0.22);
+    const outfitPbr = fabricOutfitPbr(`#${shirtColor.getHexString()}`);
+    const pantsPbr = fabricOutfitPbr(`#${pantsColor.getHexString()}`);
+    const shirt = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.82, metalness: 0.02 });
+    applyPbr(shirt, outfitPbr, 0.38);
+    const pants = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.88, metalness: 0.01 });
+    applyPbr(pants, pantsPbr, 0.32);
+    const shoes = new THREE.MeshStandardMaterial({ color: "#1e1814", roughness: 0.55, metalness: 0.08 });
+    const skin = new THREE.MeshStandardMaterial({ color: "#e0b197", roughness: 0.55, metalness: 0.02 });
     const hairMat = new THREE.MeshStandardMaterial({ color: "#3a2a24", roughness: 0.48, metalness: 0.06 });
     const procedural = new THREE.Group();
     lean.add(procedural);
 
-    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(m.hip * 0.55, 18, 12), m.skirt ? shirt : pants);
-    pelvis.scale.set(1.05, 0.72, 0.86);
+    // Pelvis / hips — anatomically wider than a toy sphere.
+    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(m.hip * 0.52, 22, 16), m.skirt ? shirt : pants);
+    pelvis.scale.set(1.15, 0.68, 0.92);
     pelvis.position.y = 0.02;
     pelvis.castShadow = true;
+    pelvis.receiveShadow = true;
     procedural.add(pelvis);
+
     if (m.skirt) {
-      const skirt = new THREE.Mesh(new THREE.CylinderGeometry(m.hip * 0.72, m.hip * 0.95, 0.18, 18), shirt);
-      skirt.position.y = -0.02;
+      // Dress / skirt flare from waist over the thighs.
+      const skirt = new THREE.Mesh(
+        new THREE.CylinderGeometry(m.hip * 0.62, m.hip * 1.12, 0.26, 28, 1, true),
+        shirt,
+      );
+      skirt.position.y = -0.04;
       skirt.castShadow = true;
+      skirt.receiveShadow = true;
       procedural.add(skirt);
+      const hem = new THREE.Mesh(
+        new THREE.TorusGeometry(m.hip * 1.05, 0.012, 6, 28),
+        shirt,
+      );
+      hem.rotation.x = Math.PI / 2;
+      hem.position.y = -0.16;
+      hem.castShadow = true;
+      procedural.add(hem);
     } else {
-      const belt = new THREE.Mesh(new THREE.TorusGeometry(m.hip * 0.42, 0.012, 6, 16), shirt);
+      const belt = new THREE.Mesh(new THREE.TorusGeometry(m.hip * 0.44, 0.011, 6, 20), pants);
       belt.rotation.x = Math.PI / 2;
-      belt.position.y = 0.08;
+      belt.position.y = 0.09;
       procedural.add(belt);
     }
 
@@ -258,13 +324,14 @@ export function createCharacter(): Character {
     const leg = solveSitLeg(m.thighLen, m.shinLen, hand === "lap" ? 0.32 : 0.24, drop);
     const addLeg = (side: number) => {
       const thigh = new THREE.Group();
-      thigh.position.set(side * m.hip * 0.38, 0.02, 0);
+      thigh.position.set(side * m.hip * 0.4, 0.02, 0);
       const thighMesh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(m.thighR, Math.max(0.04, m.thighLen - m.thighR * 2), 4, 8),
-        pants,
+        new THREE.CapsuleGeometry(m.thighR, Math.max(0.04, m.thighLen - m.thighR * 2), 5, 10),
+        m.skirt ? shirt : pants,
       );
       thighMesh.position.y = -m.thighLen / 2;
       thighMesh.castShadow = true;
+      thighMesh.receiveShadow = true;
       thigh.add(thighMesh);
       const knee = new THREE.Group();
       knee.position.y = -m.thighLen;
@@ -272,18 +339,24 @@ export function createCharacter(): Character {
       const shin = new THREE.Group();
       knee.add(shin);
       const shinMesh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(m.shinR, Math.max(0.04, m.shinLen - m.shinR * 2), 4, 8),
+        new THREE.CapsuleGeometry(m.shinR, Math.max(0.04, m.shinLen - m.shinR * 2), 5, 10),
         pants,
       );
       shinMesh.position.y = -m.shinLen / 2;
       shinMesh.castShadow = true;
+      shinMesh.receiveShadow = true;
       shin.add(shinMesh);
+      const ankle = new THREE.Mesh(new THREE.SphereGeometry(m.shinR * 0.95, 10, 8), skin);
+      ankle.position.y = -m.shinLen + 0.01;
+      ankle.castShadow = true;
+      shin.add(ankle);
       const foot = new THREE.Group();
       foot.position.y = -m.shinLen;
       shin.add(foot);
-      const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), shoes);
-      shoe.scale.set(0.85, 0.5, 1.45);
-      shoe.position.set(0, -0.02, 0.045);
+      const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.06, 3, 8), shoes);
+      shoe.rotation.z = Math.PI / 2;
+      shoe.scale.set(0.85, 1.05, 1.35);
+      shoe.position.set(0, -0.018, 0.04);
       shoe.castShadow = true;
       foot.add(shoe);
       procedural.add(thigh);
@@ -292,18 +365,46 @@ export function createCharacter(): Character {
     const leftLeg = addLeg(1);
     const rightLeg = addLeg(-1);
 
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(m.torsoR, m.torsoH * 0.45, 5, 10), shirt);
+    // Torso — tailored capsule with slight waist taper via scale.
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(m.torsoR, m.torsoH * 0.5, 6, 14), shirt);
+    torso.scale.set(1.05, 1, m.skirt ? 0.92 : 0.96);
     torso.position.y = m.torsoY + m.torsoH * 0.42;
     torso.castShadow = true;
     torso.receiveShadow = true;
     procedural.add(torso);
 
     const chest = new THREE.Group();
-    chest.position.y = m.torsoY + m.torsoH + m.chestH * 0.15;
-    const chestMesh = new THREE.Mesh(new THREE.SphereGeometry(m.chestR, 18, 14), shirt);
-    chestMesh.scale.set(1.12, 0.82, 0.9);
+    chest.position.y = m.torsoY + m.torsoH + m.chestH * 0.12;
+    const chestMesh = new THREE.Mesh(new THREE.SphereGeometry(m.chestR, 22, 16), shirt);
+    chestMesh.scale.set(1.18, 0.78, 0.88);
     chestMesh.castShadow = true;
+    chestMesh.receiveShadow = true;
     chest.add(chestMesh);
+
+    // Collarbones as subtle shoulder pads.
+    const collarBoneGeo = new THREE.SphereGeometry(0.028, 12, 10);
+    for (const side of [-1, 1] as const) {
+      const pad = new THREE.Mesh(collarBoneGeo, shirt);
+      pad.scale.set(1.8, 0.55, 0.85);
+      pad.position.set(side * m.shoulder * 0.42, m.chestH * 0.28, 0.01);
+      pad.castShadow = true;
+      chest.add(pad);
+    }
+
+    if (m.jacket) {
+      // Lapel-ish collar cylinders for jacket / sweater.
+      for (const side of [-1, 1] as const) {
+        const lapel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.09, 10), shirt);
+        lapel.position.set(side * 0.038, m.chestH * 0.42, 0.055);
+        lapel.rotation.set(0.35, 0, side * -0.55);
+        lapel.castShadow = true;
+        chest.add(lapel);
+      }
+      const placket = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.14, 0.008), shirt);
+      placket.position.set(0, m.chestH * 0.18, 0.072);
+      chest.add(placket);
+    }
+
     procedural.add(chest);
 
     const shoulderX = m.shoulder * 0.5;
@@ -312,34 +413,48 @@ export function createCharacter(): Character {
     const addArm = (side: number) => {
       const pivot = new THREE.Group();
       pivot.position.set(side * shoulderX, m.shoulderY - chest.position.y, 0);
+      const deltoid = new THREE.Mesh(new THREE.SphereGeometry(m.armR * 1.35, 12, 10), shirt);
+      deltoid.scale.set(1.1, 0.85, 1);
+      deltoid.castShadow = true;
+      pivot.add(deltoid);
+
       const upper = new THREE.Group();
       pivot.add(upper);
       const upperMesh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(m.armR, Math.max(0.04, m.upperLen - m.armR * 2), 4, 8),
+        new THREE.CapsuleGeometry(m.armR, Math.max(0.04, m.upperLen - m.armR * 2), 5, 10),
         shirt,
       );
       upperMesh.position.y = -m.upperLen / 2;
       upperMesh.castShadow = true;
+      upperMesh.receiveShadow = true;
       upper.add(upperMesh);
+
       const elbow = new THREE.Group();
       elbow.position.y = -m.upperLen;
       upper.add(elbow);
+      const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(m.armR * 0.95, 10, 8), skin);
+      elbowCap.castShadow = true;
+      elbow.add(elbowCap);
+
       const fore = new THREE.Group();
       elbow.add(fore);
       const foreMesh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(m.armR * 0.92, Math.max(0.04, m.foreLen - m.armR * 2), 4, 8),
+        new THREE.CapsuleGeometry(m.armR * 0.88, Math.max(0.04, m.foreLen - m.armR * 2), 5, 10),
         shirt,
       );
       foreMesh.position.y = -m.foreLen / 2;
       foreMesh.castShadow = true;
+      foreMesh.receiveShadow = true;
       fore.add(foreMesh);
+
       const wrist = new THREE.Group();
       wrist.position.y = -m.foreLen;
       fore.add(wrist);
-      const handMesh = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 10), skin);
-      handMesh.scale.set(0.85, 1.05, 0.72);
-      handMesh.castShadow = true;
-      wrist.add(handMesh);
+      const wristCap = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), skin);
+      wristCap.castShadow = true;
+      wrist.add(wristCap);
+      addFingerHand(wrist, skin, side);
+
       chest.add(pivot);
       const localTarget = new THREE.Vector3(side * 0.1 - side * shoulderX, handY - m.shoulderY, handZ);
       const solved = solveArm(m.upperLen, m.foreLen, localTarget);
@@ -348,31 +463,42 @@ export function createCharacter(): Character {
     const left = addArm(1);
     const right = addArm(-1);
 
+    // Proper anatomical neck flaring into the collar.
     const neck = new THREE.Group();
-    neck.position.y = m.chestH * 0.72;
-    const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.05, m.neckH, 12), skin);
+    neck.position.y = m.chestH * 0.7;
+    const neckMesh = new THREE.Mesh(createNeckGeometry(m.neckH, 0.038, 0.052), skin);
     neckMesh.position.y = m.neckH / 2;
     neckMesh.castShadow = true;
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.074, 0.055, 14), shirt);
-    collar.position.y = 0.02;
+    neckMesh.receiveShadow = true;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.078, 0.048, 18), shirt);
+    collar.position.y = 0.018;
+    collar.castShadow = true;
     neck.add(neckMesh, collar);
+
     const head = new THREE.Group();
-    head.position.y = m.neckH - 0.01;
+    head.position.y = m.neckH - 0.008;
     neck.add(head);
     chest.add(neck);
 
     const textures = buildHeadTextures(image, crop);
     skin.color.copy(textures.skin);
     hairMat.color.copy(textures.hair);
-    const sculpt = new THREE.Mesh(createSculptedHeadGeometry(), new THREE.MeshStandardMaterial({
-      map: textures.map,
-      bumpMap: textures.bump,
-      bumpScale: 0.012,
-      roughness: 0.62,
-    }));
+    const sculpt = new THREE.Mesh(
+      createSculptedHeadGeometry(),
+      new THREE.MeshStandardMaterial({
+        map: textures.map,
+        bumpMap: textures.bump,
+        bumpScale: 0.012,
+        roughnessMap: textures.roughnessMap,
+        roughness: 0.58,
+        metalness: 0.02,
+      }),
+    );
     sculpt.scale.setScalar(m.headScale);
     sculpt.castShadow = true;
+    sculpt.receiveShadow = true;
     head.add(sculpt);
+
     const earGeo = createEarGeometry();
     const earL = new THREE.Mesh(earGeo, skin);
     earL.position.set(-0.1 * m.headScale, 0.15, -0.005);
@@ -385,6 +511,7 @@ export function createCharacter(): Character {
     earL.castShadow = true;
     earR.castShadow = true;
     head.add(earL, earR);
+
     const hair = createHair(appearance.hair, hairMat);
     hair.scale.setScalar(m.headScale);
     head.add(hair);
@@ -400,11 +527,11 @@ export function createCharacter(): Character {
     const cup = createDrink(prop);
     cup.visible = false;
     left.wrist.add(cup);
-    cup.position.set(0, -0.02, 0.03);
+    cup.position.set(0, -0.02, 0.04);
     const flower = createFlower();
     flower.visible = false;
     right.wrist.add(flower);
-    flower.position.set(0, -0.01, 0.04);
+    flower.position.set(0, -0.01, 0.045);
 
     pose = {
       upperRX: right.solved.upperX,
@@ -460,8 +587,10 @@ export function createCharacter(): Character {
       const material = rig.sculpt.material as THREE.MeshStandardMaterial;
       material.map?.dispose();
       material.bumpMap?.dispose();
+      material.roughnessMap?.dispose();
       material.map = textures.map;
       material.bumpMap = textures.bump;
+      material.roughnessMap = textures.roughnessMap;
       material.needsUpdate = true;
       rig.skin.color.copy(textures.skin);
       rig.hairMat.color.copy(textures.hair);
