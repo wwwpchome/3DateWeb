@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { generateScript } from "@/lib/dialogue/engine";
+import { dialogueEngineLabel } from "@/lib/dialogue/labels";
 import { disposeObject, enableShadows, parseGltf, stripUtilityNodes } from "@/lib/scene/gltf";
 import { createWorld, type World } from "@/lib/scene/world";
 import { DEFAULT_CROP, lineDuration, sipLabel, VENUE_LABEL, type ActionId, type ScriptLine, type ScriptRequest, type VenueId, type VibeId } from "@/lib/types";
@@ -198,18 +199,24 @@ export default function Studio() {
       const data = (await res.json()) as { engine?: string; lines?: ScriptLine[] };
       if (!Array.isArray(data.lines) || data.lines.length < 4) throw new Error("shape");
       if (alive.current) {
+        const active = data.engine === "xai" || data.engine === "openai" || data.engine === "llm" ? data.engine : "builtin";
         setEngine((prev) => ({
           ...prev,
           dialogue: {
             ...prev.dialogue,
-            label: data.engine === "llm" ? "云端对白" : "内置对白",
-            active: data.engine === "llm" ? "llm" : "builtin",
+            label: dialogueEngineLabel(active),
+            active,
           },
         }));
       }
       return data.lines;
     } catch {
-      if (alive.current) setEngine((prev) => ({ ...prev, dialogue: { ...prev.dialogue, label: "内置对白", active: "builtin" } }));
+      if (alive.current) {
+        setEngine((prev) => ({
+          ...prev,
+          dialogue: { ...prev.dialogue, label: dialogueEngineLabel("builtin"), active: "builtin" },
+        }));
+      }
       return generateScript(request);
     }
   }
