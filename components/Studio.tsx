@@ -14,15 +14,19 @@ import { downloadSnapshot } from "./snapshot";
 type Phase = "ready" | "playing" | "paused" | "between";
 type EngineInfo = {
   viewer: string;
-  head: { label: string; active: string; configured: boolean };
+  head: { label: string; active: string; configured: boolean; progress?: string | null; provider?: string | null };
   dialogue: { label: string; active: string; configured: boolean };
 };
 
 const FALLBACK_ENGINE: EngineInfo = {
   viewer: "local",
-  head: { label: "内置雕塑头模", active: "builtin", configured: false },
+  head: { label: "内置写实头模", active: "builtin", configured: false, progress: null, provider: null },
   dialogue: { label: "内置对白", active: "builtin", configured: false },
 };
+
+function isCommercialHead(active: string | undefined): boolean {
+  return active === "tripo" || active === "meshy" || active === "custom" || active === "external";
+}
 
 async function readPortrait(file: File): Promise<{ image: HTMLImageElement; url: string }> {
   if (file.size > 12 * 1024 * 1024) throw new Error("照片请小于 12 MB");
@@ -303,19 +307,28 @@ export default function Studio() {
   }
 
   async function maybeExternal(slot: "A" | "B", image: CanvasImageSource, gen: number) {
-    if (engineRef.current.head.active !== "external") return;
+    const head = engineRef.current.head;
+    if (!head.configured && !isCommercialHead(head.active)) return;
     const payload = portraitPayload(image);
     if (!payload?.imageBase64) return;
     setBusy(slot);
+    const progress = head.progress || "正在生成写实 3D 人头…";
+    showToast(progress);
     try {
       const res = await fetch("/api/reconstruct-head", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as { engine?: string; glbBase64?: string };
+      const data = (await res.json()) as {
+        engine?: string;
+        provider?: string;
+        label?: string;
+        glbBase64?: string;
+      };
       if (!alive.current || photoGen.current[slot] !== gen) return;
-      if (data.engine === "external" && data.glbBase64) {
+      const engine = data.engine || data.provider;
+      if (isCommercialHead(engine) && data.glbBase64) {
         const binary = Uint8Array.from(atob(data.glbBase64), (char) => char.charCodeAt(0));
         const object = await mountGlb(binary.buffer);
         if (photoGen.current[slot] !== gen) {
@@ -325,10 +338,23 @@ export default function Studio() {
         worldRef.current?.setCustomHead(slot, object);
         const apply = slot === "A" ? setPersonA : setPersonB;
         apply((prev) => ({ ...prev, headKind: "external" as const }));
-        showToast("外部头模已经接上");
+        showToast(data.label ? `${data.label}已经接上` : "写实 3D 头模已经接上");
+        if (engine && engine !== "builtin") {
+          setEngine((prev) => ({
+            ...prev,
+            head: {
+              ...prev.head,
+              active: engine,
+              label: data.label || prev.head.label,
+              configured: true,
+            },
+          }));
+        }
+      } else if (alive.current && photoGen.current[slot] === gen) {
+        showToast("商业重建没有接上，继续使用内置写实头模");
       }
     } catch {
-      if (alive.current && photoGen.current[slot] === gen) showToast("外部重建没有接上，继续使用雕塑头模");
+      if (alive.current && photoGen.current[slot] === gen) showToast("商业重建没有接上，继续使用内置写实头模");
     } finally {
       if (photoGen.current[slot] === gen) setBusy((current) => (current === slot ? null : current));
     }

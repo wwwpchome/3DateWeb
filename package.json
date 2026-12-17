@@ -8,7 +8,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "tsx --test lib/dialogue/engine.test.ts lib/dialogue/validate.test.ts lib/dialogue/llm.test.ts lib/scene/ik.test.ts lib/scene/anchors.test.ts lib/scene/head.test.ts"
+    "test": "tsx --test lib/dialogue/engine.test.ts lib/dialogue/validate.test.ts lib/dialogue/llm.test.ts lib/reconstruct/providers.test.ts lib/scene/ik.test.ts lib/scene/anchors.test.ts lib/scene/head.test.ts"
   },
   "dependencies": {
     "next": "^15.5.7",

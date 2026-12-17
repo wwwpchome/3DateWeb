@@ -1,29 +1,31 @@
 # 照片到三维头
 
-绘约有两条头模路径。
+绘约有多条头模路径，按密钥自动选择。
 
-## 内置雕塑
+## 内置写实雕塑
 
-没有 `HEAD_3D_API_URL`，或当前访客没有登录身份时，肖像不会上传。浏览器会：
+没有商业密钥、也没有 `HEAD_3D_API_URL` 时，肖像不会上传。浏览器会：
 
 1. 按缩放、左右、上下裁切肖像。
-2. 把正面贴到雕塑头的前面，侧面和后脑用采样到的肤色接上。
-3. 用同一张图的亮度做很轻的凹凸。
-4. 取脸颊颜色给脖子和耳朵，取发色给可选的三维发型。
-5. 把头装到可坐、可挥手的身体上。
+2. 把正面柔和贴到解剖雕塑头（颅骨 / 下颌 / 鼻梁 / 耳位 / 颈根），侧面用肤色接上，避免硬边。
+3. 用亮度做凹凸与粗糙度贴图。
+4. 取脸颊颜色给脖子和耳朵，取发色做分层三维发型。
+5. 把头装到写实可坐、可挥手的身体上。
 
-点「体验示例人物」会用内置的林晓舟和周予白，不需要自己找照片。
+## 商业 Image-to-3D（优先）
 
-## 外部重建
-
-服务端只把请求转发到环境变量里的地址，不会采用访客提交的网址。
+在应用 Secrets 卡片填写其一即可（公开站点也可用，有速率限制）：
 
 | 变量 | 作用 |
 | --- | --- |
-| `HEAD_3D_API_URL` | 完整的 POST 地址，例如 `https://gpu.example/reconstruct` |
-| `HEAD_3D_API_KEY` | 可选。有值时以 `Authorization: Bearer` 发送 |
+| `TRIPO_API_KEY` | Tripo3D v2：上传图 → `image_to_model` → 轮询 → 下载 PBR GLB |
+| `MESHY_API_KEY` | Meshy v1：`/openapi/v1/image-to-3d` → 轮询 → 下载 GLB |
+| `HEAD_3D_API_URL` | 自定义 POST 地址（第三选择） |
+| `HEAD_3D_API_KEY` | 可选 Bearer |
 
-请求 JSON：
+优先级：`TRIPO_API_KEY` → `MESHY_API_KEY` → `HEAD_3D_API_URL` → 内置写实头。
+
+自定义适配器请求 JSON：
 
 ```json
 { "imageBase64": "<不含 data: 前缀>", "mimeType": "image/jpeg", "fileName": "portrait" }
@@ -34,14 +36,6 @@
 - `Content-Type: model/gltf-binary` 的 glB
 - `{ "glbBase64": "..." }`
 
-失败、超时或返回不是 glB 时，页面继续用雕塑头模。登录用户每分钟最多 8 次。未登录的请求直接走内置路径，避免公开链接消耗额度。
+服务端会轮询商业任务至完成（最长约三分钟），避免过早超时。失败时页面继续用内置写实头模。每位调用方每分钟最多 4 次。
 
-`workers/head_reconstruction_worker.py` 是一台 FastAPI 工人。它现在返回一个合法的小 glB，用来核对契约。把 `reconstruct_image()` 换成 DECA、Tripo、Meshy 或你自己的模型即可。GPU 机器必须能从发布后的服务器访问到（HTTPS 隧道或公网地址）。
-
-```bash
-pip install -r workers/requirements.txt
-python workers/head_reconstruction_worker.py --self-test
-python workers/head_reconstruction_worker.py
-```
-
-然后把 `HEAD_3D_API_URL` 设为 `http://127.0.0.1:8099/reconstruct`。发布到网上时改成隧道的 HTTPS 地址。密钥写在应用的密钥设置里，不要写进仓库。
+`workers/head_reconstruction_worker.py` 仍可用于自建 GPU 契约测试。
