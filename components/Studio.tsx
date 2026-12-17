@@ -325,6 +325,7 @@ export default function Studio() {
         provider?: string;
         label?: string;
         glbBase64?: string;
+        error?: { stage?: string; code?: string | number | null; message?: string; httpStatus?: number | null };
       };
       if (!alive.current || photoGen.current[slot] !== gen) return;
       const engine = data.engine || data.provider;
@@ -351,7 +352,10 @@ export default function Studio() {
           }));
         }
       } else if (alive.current && photoGen.current[slot] === gen) {
-        showToast("商业重建没有接上，继续使用内置写实头模");
+        const detail = data.error
+          ? `（${data.error.stage || "error"}${data.error.code != null ? ` ${data.error.code}` : ""}${data.error.httpStatus ? ` HTTP ${data.error.httpStatus}` : ""}）`
+          : "";
+        showToast(`商业重建没有接上${detail}，继续使用内置写实头模`);
       }
     } catch {
       if (alive.current && photoGen.current[slot] === gen) showToast("商业重建没有接上，继续使用内置写实头模");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { headEngineLabel, resolveHeadProvider } from "./providers.ts";
+import { headEngineLabel, redactUpstreamText, resolveHeadProvider } from "./providers.ts";
 
 test("resolveHeadProvider prefers Tripo then Meshy then custom URL", () => {
   const prev = {
@@ -36,4 +36,10 @@ test("headEngineLabel names each provider", () => {
   assert.equal(headEngineLabel("meshy"), "Meshy 写实头模");
   assert.equal(headEngineLabel("custom"), "外部三维重建");
   assert.equal(headEngineLabel("builtin"), "内置写实头模");
+});
+
+test("redactUpstreamText strips bearer tokens", () => {
+  const scrubbed = redactUpstreamText('Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz message ok');
+  assert.match(scrubbed, /\[redacted\]/);
+  assert.doesNotMatch(scrubbed, /sk-abcdefghijklmnopqrstuvwxyz/);
 });

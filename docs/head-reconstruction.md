@@ -18,7 +18,7 @@
 
 | 变量 | 作用 |
 | --- | --- |
-| `TRIPO_API_KEY` | Tripo3D v2：上传图 → `image_to_model` → 轮询 → 下载 PBR GLB |
+| `TRIPO_API_KEY` | Tripo3D v3（`https://openapi.tripo3d.ai/v3`）：`POST /files` → `file_token` → `POST /generation/image-to-model` → 轮询 `/tasks/{id}` → 下载 `model_url` |
 | `MESHY_API_KEY` | Meshy v1：`/openapi/v1/image-to-3d` → 轮询 → 下载 GLB |
 | `HEAD_3D_API_URL` | 自定义 POST 地址（第三选择） |
 | `HEAD_3D_API_KEY` | 可选 Bearer |
