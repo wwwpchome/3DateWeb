@@ -1,6 +1,6 @@
 import { getIdentity } from "@/cursor/identity.js";
 import { generateScript } from "@/lib/dialogue/engine";
-import { generateWithLlm } from "@/lib/dialogue/llm";
+import { generateWithLlm, resolveLlmConfig } from "@/lib/dialogue/llm";
 import { parseScriptRequest } from "@/lib/dialogue/validate";
 import { allow } from "@/lib/rate-limit";
 
@@ -20,14 +20,15 @@ export async function POST(request: Request) {
   const scriptRequest = parseScriptRequest(body);
   if (!scriptRequest) return Response.json({ error: "invalid" }, { status: 400, headers });
 
-  if (identity?.verified && process.env.OPENAI_API_KEY) {
+  const llm = resolveLlmConfig();
+  if (identity?.verified && llm) {
     const caller = String(identity.sub || "viewer");
     if (!allow(`dialogue:${caller}`, 20, 60_000)) {
       return Response.json({ error: "slow down" }, { status: 429, headers });
     }
     try {
-      const lines = await generateWithLlm(scriptRequest);
-      if (lines) return Response.json({ engine: "llm", lines }, { headers });
+      const lines = await generateWithLlm(scriptRequest, llm);
+      if (lines) return Response.json({ engine: llm.provider, lines }, { headers });
     } catch {
       // The built-in script still answers.
     }

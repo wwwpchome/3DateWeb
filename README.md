@@ -14,16 +14,20 @@ npm run dev
 
 ## 可选密钥
 
-只在服务端读取。未登录的访客不会走到这些接口。
+只在服务端读取。未登录的访客不会走到这些接口。没有密钥时自动使用内置中文剧本，线上应用开箱即可玩。
 
 | 变量 | 用途 |
 | --- | --- |
-| `OPENAI_API_KEY` | 用兼容 Chat Completions 的模型写对白。缺省仍用内置剧本。 |
+| `XAI_API_KEY` | 优先。用 xAI Grok 写对白（默认 `https://api.x.ai/v1`）。在应用 Secrets 卡片填写。 |
+| `XAI_BASE_URL` | 可选 xAI 网关。留空则用官方地址。 |
+| `XAI_MODEL` | 可选。默认 `grok-3-mini`。 |
+| `OPENAI_API_KEY` | 备选。OpenAI 或兼容 Chat Completions 的密钥。 |
 | `OPENAI_BASE_URL` | 可选网关。留空则用 `https://api.openai.com/v1`。 |
+| `OPENAI_MODEL` | 可选。默认 `gpt-4o-mini`。 |
 | `HEAD_3D_API_URL` | 照片转 glB 的完整地址。 |
 | `HEAD_3D_API_KEY` | 可选的 Bearer 密钥。 |
 
-默认模型名是 `gpt-4o-mini`。自建进程时可以用 `OPENAI_MODEL` 换模型。
+引擎状态标签会显示「xAI Grok 对白」「云端对白」或「内置对白」。
 
 ## Blender
 

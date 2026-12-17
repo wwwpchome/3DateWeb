@@ -2,11 +2,45 @@ import { sanitizeLines } from "./validate";
 import type { ScriptLine, ScriptRequest } from "../types";
 import { VENUE_LABEL, VIBE_LABEL } from "../types";
 
+export type LlmProvider = "xai" | "openai";
+
+export type LlmConfig = {
+  key: string;
+  base: string;
+  model: string;
+  provider: LlmProvider;
+};
+
+export { dialogueEngineLabel } from "./labels";
+
 export function openAiChatUrl(base: string): string {
   const trimmed = base.trim().replace(/\/$/, "");
   if (trimmed.endsWith("/chat/completions")) return trimmed;
   if (trimmed.endsWith("/v1")) return `${trimmed}/chat/completions`;
   return `${trimmed}/v1/chat/completions`;
+}
+
+/** Prefer xAI when `XAI_API_KEY` is set; otherwise fall back to OpenAI-compatible keys. */
+export function resolveLlmConfig(): LlmConfig | null {
+  const xaiKey = process.env.XAI_API_KEY?.trim();
+  if (xaiKey) {
+    return {
+      key: xaiKey,
+      base: process.env.XAI_BASE_URL?.trim() || "https://api.x.ai/v1",
+      model: (process.env.XAI_MODEL || "grok-3-mini").slice(0, 80),
+      provider: "xai",
+    };
+  }
+  const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  if (openaiKey) {
+    return {
+      key: openaiKey,
+      base: process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1",
+      model: (process.env.OPENAI_MODEL || "gpt-4o-mini").slice(0, 80),
+      provider: "openai",
+    };
+  }
+  return null;
 }
 
 function payload(req: ScriptRequest): string {
@@ -25,11 +59,9 @@ function payload(req: ScriptRequest): string {
   });
 }
 
-export async function generateWithLlm(req: ScriptRequest): Promise<ScriptLine[] | null> {
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) return null;
-  const base = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
-  const model = (process.env.OPENAI_MODEL || "gpt-4o-mini").slice(0, 80);
+export async function generateWithLlm(req: ScriptRequest, config = resolveLlmConfig()): Promise<ScriptLine[] | null> {
+  if (!config) return null;
+  const { key, base, model } = config;
   const body = {
     model,
     temperature: 0.9,

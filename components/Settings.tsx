@@ -22,11 +22,17 @@ export function Settings({ info, onClose }: { info: EngineInfo; onClose: () => v
               ? "已识别登录身份。密钥只在服务端使用，外部重建和云端对白只对登录用户开放。"
               : "这是本地预览。没有密钥时走内置雕塑和内置对白。"}
         </p>
-        <h3>云端对白</h3>
-        <p>在应用密钥里填写，不要把密钥写进仓库或聊天：</p>
+        <h3>云端对白（xAI Grok）</h3>
+        <p>
+          在应用的 Secrets 卡片里填写密钥，不要把密钥写进仓库或聊天。优先使用 xAI；没有
+          <code>XAI_API_KEY</code> 时才会尝试 OpenAI 兼容密钥；两者都没有则继续用内置中文剧本。
+        </p>
         <ul>
-          <li><code>OPENAI_API_KEY</code>：OpenAI 或兼容服务的密钥。</li>
-          <li><code>OPENAI_BASE_URL</code>：可选。兼容接口的根地址，例如自建网关。留空则使用 OpenAI 官方地址。</li>
+          <li><code>XAI_API_KEY</code>：xAI（Grok）密钥。默认走 <code>https://api.x.ai/v1</code>，模型默认 <code>grok-3-mini</code>。</li>
+          <li><code>XAI_BASE_URL</code>：可选。自定义 xAI 兼容网关。</li>
+          <li><code>XAI_MODEL</code>：可选。例如 <code>grok-3-mini</code>。</li>
+          <li><code>OPENAI_API_KEY</code>：备选。OpenAI 或兼容服务的密钥。</li>
+          <li><code>OPENAI_BASE_URL</code>：可选。兼容接口的根地址；留空则使用 OpenAI 官方地址。</li>
         </ul>
         <h3>照片转三维头模</h3>
         <p>

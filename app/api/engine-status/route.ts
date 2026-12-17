@@ -1,4 +1,6 @@
 import { getIdentity } from "@/cursor/identity.js";
+import { dialogueEngineLabel } from "@/lib/dialogue/labels";
+import { resolveLlmConfig } from "@/lib/dialogue/llm";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -9,8 +11,10 @@ export async function GET(request: Request) {
   const identity = await getIdentity(request);
   const verified = Boolean(identity?.verified);
   const headOn = verified && Boolean(process.env.HEAD_3D_API_URL);
-  const talkOn = verified && Boolean(process.env.OPENAI_API_KEY);
+  const llm = resolveLlmConfig();
+  const talkOn = verified && Boolean(llm);
   const viewer = !verified ? "guest" : identity?.simulated ? "local" : "signed-in";
+  const dialogueActive = talkOn && llm ? llm.provider : "builtin";
   return Response.json(
     {
       viewer,
@@ -21,8 +25,9 @@ export async function GET(request: Request) {
       },
       dialogue: {
         configured: talkOn,
-        active: talkOn ? "llm" : "builtin",
-        label: talkOn ? "云端对白" : "内置对白",
+        active: dialogueActive,
+        label: dialogueEngineLabel(dialogueActive),
+        provider: llm?.provider ?? null,
       },
     },
     { headers },
