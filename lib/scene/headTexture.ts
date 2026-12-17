@@ -105,21 +105,29 @@ export function clayPortrait(): HTMLCanvasElement {
   return canvas;
 }
 
+/** Soft radial blend of portrait onto skin fill — no harsh oval seams. */
 export function buildHeadTextures(image: CanvasImageSource | null, crop: Crop): {
   map: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
   skin: THREE.Color;
   hair: THREE.Color;
 } {
   const source = image ?? clayPortrait();
   const { skin, hair } = image ? sampleSkinAndHair(image, crop) : { skin: new THREE.Color("#e0b197"), hair: new THREE.Color("#3a2a24") };
-  const size = 768;
+  const size = 1024;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("canvas");
-  ctx.fillStyle = `#${skin.getHexString()}`;
+
+  // Base skin with subtle subsurface-ish warmth.
+  const base = ctx.createRadialGradient(size * 0.5, size * 0.48, size * 0.05, size * 0.5, size * 0.5, size * 0.72);
+  base.addColorStop(0, `#${skin.clone().offsetHSL(0, 0.02, 0.08).getHexString()}`);
+  base.addColorStop(0.55, `#${skin.getHexString()}`);
+  base.addColorStop(1, `#${skin.clone().offsetHSL(0.02, -0.04, -0.08).getHexString()}`);
+  ctx.fillStyle = base;
   ctx.fillRect(0, 0, size, size);
 
   const layer = document.createElement("canvas");
@@ -129,20 +137,38 @@ export function buildHeadTextures(image: CanvasImageSource | null, crop: Crop): 
   if (!lctx) throw new Error("canvas");
   drawCover(lctx, source, 0, 0, size, size, crop);
   lctx.globalCompositeOperation = "destination-in";
-  const mask = lctx.createRadialGradient(size * 0.5, size * 0.46, size * 0.08, size * 0.5, size * 0.48, size * 0.42);
+  const mask = lctx.createRadialGradient(size * 0.5, size * 0.45, size * 0.06, size * 0.5, size * 0.48, size * 0.46);
   mask.addColorStop(0, "rgba(0,0,0,1)");
-  mask.addColorStop(0.58, "rgba(0,0,0,1)");
-  mask.addColorStop(0.82, "rgba(0,0,0,0.55)");
+  mask.addColorStop(0.52, "rgba(0,0,0,1)");
+  mask.addColorStop(0.72, "rgba(0,0,0,0.72)");
+  mask.addColorStop(0.88, "rgba(0,0,0,0.28)");
   mask.addColorStop(1, "rgba(0,0,0,0)");
   lctx.fillStyle = mask;
   lctx.fillRect(0, 0, size, size);
-  ctx.drawImage(layer, 0, 0);
 
+  // Feather portrait into skin with soft-light style overlay.
+  ctx.globalAlpha = 0.92;
+  ctx.drawImage(layer, 0, 0);
+  ctx.globalAlpha = 1;
+
+  // Cheek warmth.
+  const blush = ctx.createRadialGradient(size * 0.32, size * 0.55, 4, size * 0.32, size * 0.55, size * 0.14);
+  blush.addColorStop(0, "rgba(220,110,110,0.18)");
+  blush.addColorStop(1, "rgba(220,110,110,0)");
+  ctx.fillStyle = blush;
+  ctx.fillRect(0, 0, size, size);
+  const blushR = ctx.createRadialGradient(size * 0.68, size * 0.55, 4, size * 0.68, size * 0.55, size * 0.14);
+  blushR.addColorStop(0, "rgba(220,110,110,0.18)");
+  blushR.addColorStop(1, "rgba(220,110,110,0)");
+  ctx.fillStyle = blushR;
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft side shading into neck/ears without a hard cut.
   const side = ctx.createLinearGradient(0, 0, size, 0);
-  side.addColorStop(0, "rgba(70,32,24,0.28)");
-  side.addColorStop(0.2, "rgba(70,32,24,0)");
-  side.addColorStop(0.8, "rgba(70,32,24,0)");
-  side.addColorStop(1, "rgba(70,32,24,0.28)");
+  side.addColorStop(0, "rgba(70,32,24,0.22)");
+  side.addColorStop(0.18, "rgba(70,32,24,0)");
+  side.addColorStop(0.82, "rgba(70,32,24,0)");
+  side.addColorStop(1, "rgba(70,32,24,0.22)");
   ctx.fillStyle = side;
   ctx.fillRect(0, 0, size, size);
 
@@ -152,20 +178,20 @@ export function buildHeadTextures(image: CanvasImageSource | null, crop: Crop): 
   map.needsUpdate = true;
 
   const bumpCanvas = document.createElement("canvas");
-  bumpCanvas.width = 256;
-  bumpCanvas.height = 256;
+  bumpCanvas.width = 512;
+  bumpCanvas.height = 512;
   const bctx = bumpCanvas.getContext("2d", { willReadFrequently: true });
   if (!bctx) throw new Error("canvas");
   bctx.fillStyle = "#808080";
-  bctx.fillRect(0, 0, 256, 256);
-  bctx.drawImage(canvas, 0, 0, 256, 256);
-  const pixels = bctx.getImageData(0, 0, 256, 256);
+  bctx.fillRect(0, 0, 512, 512);
+  bctx.drawImage(canvas, 0, 0, 512, 512);
+  const pixels = bctx.getImageData(0, 0, 512, 512);
   for (let i = 0; i < pixels.data.length; i += 4) {
     const r = pixels.data[i] ?? 0;
     const g = pixels.data[i + 1] ?? 0;
     const b = pixels.data[i + 2] ?? 0;
     const luma = 0.3 * r + 0.59 * g + 0.11 * b;
-    const height = Math.max(96, Math.min(168, 128 + (luma - 128) * 0.16));
+    const height = Math.max(88, Math.min(172, 128 + (luma - 128) * 0.22));
     pixels.data[i] = height;
     pixels.data[i + 1] = height;
     pixels.data[i + 2] = height;
@@ -174,5 +200,21 @@ export function buildHeadTextures(image: CanvasImageSource | null, crop: Crop): 
   const bump = new THREE.CanvasTexture(bumpCanvas);
   bump.colorSpace = THREE.NoColorSpace;
   bump.needsUpdate = true;
-  return { map, bump, skin, hair };
+
+  const roughCanvas = document.createElement("canvas");
+  roughCanvas.width = 256;
+  roughCanvas.height = 256;
+  const rctx = roughCanvas.getContext("2d");
+  if (!rctx) throw new Error("canvas");
+  const rg = rctx.createRadialGradient(128, 118, 20, 128, 128, 140);
+  rg.addColorStop(0, "#a8a8a8");
+  rg.addColorStop(0.55, "#c0c0c0");
+  rg.addColorStop(1, "#989898");
+  rctx.fillStyle = rg;
+  rctx.fillRect(0, 0, 256, 256);
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.needsUpdate = true;
+
+  return { map, bump, roughnessMap, skin, hair };
 }

@@ -189,7 +189,7 @@ function PersonCard({
         </div>
         <div>
           <h4>{title}</h4>
-          <span className="badge">{busy ? "正在请求外部头模" : HEAD_BADGE[person.headKind]}</span>
+          <span className="badge">{busy ? "正在生成写实 3D 人头…" : HEAD_BADGE[person.headKind]}</span>
         </div>
       </div>
       <label className="field">
@@ -269,7 +269,7 @@ function PersonCard({
         </label>
         <button className="ghost" type="button" onClick={onRestore}>恢复生成形象</button>
       </div>
-      <p className="hint">{slot === "A" ? "人物 A 坐在画面左侧。" : "人物 B 坐在画面右侧。"} 取景只影响雕塑头模上的肖像贴图。</p>
+      <p className="hint">{slot === "A" ? "人物 A 坐在画面左侧。" : "人物 B 坐在画面右侧。"} 取景只影响写实头模上的肖像贴图。</p>
     </section>
   );
 }

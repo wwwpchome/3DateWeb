@@ -13,8 +13,8 @@ export type PersonState = PersonProfile & {
 };
 
 export const HEAD_BADGE: Record<HeadKind, string> = {
-  sculpt: "雕塑头模",
-  external: "外部头模",
+  sculpt: "写实雕塑头模",
+  external: "商业 3D 头模",
   "blender-head": "Blender 头部",
   "blender-body": "Blender 全身",
 };

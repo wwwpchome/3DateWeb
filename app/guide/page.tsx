@@ -34,15 +34,17 @@ export default function GuidePage() {
         </p>
         <h2>照片</h2>
         <p>
-          没接外部服务时，肖像只在这台浏览器里被裁切、贴到雕塑头上，并用采样的肤色补上脖子和后脑。请只上传你有权使用的照片。
+          没接商业服务时，肖像只在这台浏览器里被裁切、柔和贴到解剖写实头上，并用分层三维发型与肤色接上脖子。请只上传你有权使用的照片。
         </p>
         <p>
-          接上 GPU 或 Tripo / Meshy / DECA 适配器时，在应用密钥里填写 <code>HEAD_3D_API_URL</code> 和可选的 <code>HEAD_3D_API_KEY</code>。地址必须是服务端配置的，页面不能指定别的网址。工人示例：
+          商业写实头：在 Secrets 卡片填写 <code>TRIPO_API_KEY</code>（优先）或 <code>MESHY_API_KEY</code>。也可填自建 <code>HEAD_3D_API_URL</code> 与可选 <code>HEAD_3D_API_KEY</code>。地址只能服务端配置。工人示例：
         </p>
         <p><a href="/files/head-worker.py">下载 head-worker.py</a></p>
         <h2>对白</h2>
         <p>
-          <code>OPENAI_API_KEY</code> 和可选的 <code>OPENAI_BASE_URL</code> 只给已登录的用户走云端对白。没有密钥，或对方没有登录时，使用同一套内置中文剧本，台词会带上两人的名字、性格和当前场地。
+          优先在应用 Secrets 卡片填写 <code>XAI_API_KEY</code>（默认 <code>https://api.x.ai/v1</code>，模型默认 <code>grok-3-mini</code>；可用 <code>XAI_BASE_URL</code> / <code>XAI_MODEL</code> 覆盖）。
+          没有 xAI 密钥时，再尝试 <code>OPENAI_API_KEY</code> 与可选的 <code>OPENAI_BASE_URL</code>。
+          云端对白只给已登录用户；没有密钥或访客未登录时，使用同一套内置中文剧本，台词会带上两人的名字、性格和当前场地。
         </p>
       </article>
     </div>

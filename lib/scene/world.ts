@@ -1,5 +1,10 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import type { ActionId, Crop, PropKind, VenueId } from "../types";
 import { venueInteraction } from "../types";
 import { anchorForward, cameraPoseFromAnchor, findNamed, makeLookAnchor, yawForForward } from "./anchors";
@@ -50,6 +55,27 @@ export type World = {
   dispose(): void;
 };
 
+function paintEnvScene(sky: string, ground: string, mid?: string): THREE.Scene {
+  const envScene = new THREE.Scene();
+  const sphere = new THREE.SphereGeometry(6, 24, 16);
+  const colors: number[] = [];
+  const positions = sphere.attributes.position;
+  const top = new THREE.Color(sky);
+  const bottom = new THREE.Color(ground);
+  const middle = new THREE.Color(mid ?? sky).lerp(bottom, 0.35);
+  for (let i = 0; i < positions.count; i += 1) {
+    const y = positions.getY(i) / 6;
+    const color = new THREE.Color();
+    if (y > 0.2) color.copy(top);
+    else if (y > -0.15) color.lerpColors(middle, top, (y + 0.15) / 0.35);
+    else color.lerpColors(bottom, middle, (y + 1) / 0.85);
+    colors.push(color.r, color.g, color.b);
+  }
+  sphere.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  envScene.add(new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  return envScene;
+}
+
 export function createWorld(canvas: HTMLCanvasElement): World {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -70,26 +96,41 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   controls.target.set(0, 1.02, 0.05);
   camera.position.set(0.15, 1.42, 2.55);
 
+  const pmrem = new THREE.PMREMGenerator(renderer);
   let envTexture: THREE.Texture | null = null;
-  try {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envScene = new THREE.Scene();
-    const sphere = new THREE.SphereGeometry(6, 16, 12);
-    const colors: number[] = [];
-    const positions = sphere.attributes.position;
-    for (let i = 0; i < positions.count; i += 1) {
-      const y = positions.getY(i) / 6;
-      const color = new THREE.Color(y > 0.15 ? "#ffe4cc" : "#8d5b48");
-      colors.push(color.r, color.g, color.b);
+
+  function rebuildEnvironment(lights: VenueLights) {
+    try {
+      const previous = envTexture;
+      const envScene = paintEnvScene(lights.hemi[0], lights.hemi[1], lights.background);
+      envTexture = pmrem.fromScene(envScene, 0.04).texture;
+      scene.environment = envTexture;
+      disposeObject(envScene);
+      previous?.dispose();
+    } catch {
+      // Keep prior environment if PMREM fails on a venue switch.
     }
-    sphere.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    envScene.add(new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-    envTexture = pmrem.fromScene(envScene, 0).texture;
-    scene.environment = envTexture;
-    pmrem.dispose();
-    disposeObject(envScene);
+  }
+
+  try {
+    rebuildEnvironment(NEUTRAL_LIGHTS);
   } catch {
     envTexture = null;
+  }
+
+  let composer: EffectComposer | null = null;
+  let bloomPass: UnrealBloomPass | null = null;
+  try {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.18, 0.45, 0.88);
+    composer.addPass(bloomPass);
+    const smaa = new SMAAPass(1, 1);
+    composer.addPass(smaa);
+    composer.addPass(new OutputPass());
+  } catch {
+    composer = null;
+    bloomPass = null;
   }
 
   const hemi = new THREE.HemisphereLight("#fff1e4", "#c4a48a", 0.6);
@@ -140,6 +181,18 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   let running = true;
   let last = performance.now();
 
+  function draw() {
+    if (composer) {
+      try {
+        composer.render();
+        return;
+      } catch {
+        // Fall through to the bare renderer path.
+      }
+    }
+    renderer.render(scene, camera);
+  }
+
   function resize() {
     const width = Math.max(canvas.clientWidth, 1);
     const height = Math.max(canvas.clientHeight, 1);
@@ -147,6 +200,8 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    composer?.setSize(width, height);
+    bloomPass?.resolution.set(width, height);
   }
 
   function applyLights(lights: VenueLights) {
@@ -176,6 +231,12 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     shadow.far = 28;
     shadow.updateProjectionMatrix();
     key.target.position.set(0, 0.8, 0);
+    rebuildEnvironment(lights);
+    if (bloomPass) {
+      const cool = lights.background.startsWith("#1") || lights.background.startsWith("#0") || lights.background.startsWith("#12");
+      bloomPass.strength = cool ? 0.28 : 0.16;
+      bloomPass.threshold = cool ? 0.72 : 0.9;
+    }
   }
 
   function interaction(): { hand: "table" | "lap"; prop: PropKind } {
@@ -326,7 +387,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     step(now / 1000, dt);
-    renderer.render(scene, camera);
+    draw();
   }
 
   controls.addEventListener("start", () => {
@@ -348,7 +409,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     step(now / 1000, dt);
-    renderer.render(scene, camera);
+    draw();
     frameListener?.();
     raf = requestAnimationFrame(loop);
   };
@@ -445,6 +506,15 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       chars.B.dispose();
       if (venue) disposeObject(venue.group);
       envTexture?.dispose();
+      pmrem.dispose();
+      if (composer) {
+        for (const pass of composer.passes) {
+          const disposable = pass as { dispose?: () => void };
+          disposable.dispose?.();
+        }
+        composer.dispose();
+        composer = null;
+      }
       heartMap.dispose();
       shadowMap.dispose();
       renderer.dispose();

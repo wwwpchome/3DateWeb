@@ -1,4 +1,7 @@
 import { getIdentity } from "@/cursor/identity.js";
+import { dialogueEngineLabel } from "@/lib/dialogue/labels";
+import { resolveLlmConfig } from "@/lib/dialogue/llm";
+import { headEngineLabel, resolveHeadProvider } from "@/lib/reconstruct/providers";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -8,21 +11,29 @@ const headers = { "cache-control": "private, no-store" };
 export async function GET(request: Request) {
   const identity = await getIdentity(request);
   const verified = Boolean(identity?.verified);
-  const headOn = verified && Boolean(process.env.HEAD_3D_API_URL);
-  const talkOn = verified && Boolean(process.env.OPENAI_API_KEY);
+  const headProvider = resolveHeadProvider();
+  // Commercial / custom head adapters run on the public site once a key/URL is configured.
+  const headOn = Boolean(headProvider);
+  const llm = resolveLlmConfig();
+  const talkOn = verified && Boolean(llm);
   const viewer = !verified ? "guest" : identity?.simulated ? "local" : "signed-in";
+  const dialogueActive = talkOn && llm ? llm.provider : "builtin";
+  const headActive = headOn && headProvider ? headProvider.id : "builtin";
   return Response.json(
     {
       viewer,
       head: {
         configured: headOn,
-        active: headOn ? "external" : "builtin",
-        label: headOn ? "外部三维重建" : "内置雕塑头模",
+        active: headActive,
+        label: headEngineLabel(headActive),
+        provider: headProvider?.id ?? null,
+        progress: headProvider?.progress ?? null,
       },
       dialogue: {
         configured: talkOn,
-        active: talkOn ? "llm" : "builtin",
-        label: talkOn ? "云端对白" : "内置对白",
+        active: dialogueActive,
+        label: dialogueEngineLabel(dialogueActive),
+        provider: llm?.provider ?? null,
       },
     },
     { headers },

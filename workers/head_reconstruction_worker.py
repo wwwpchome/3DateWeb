@@ -88,8 +88,10 @@ def serve() -> None:
 
     @app.post("/reconstruct")
     async def reconstruct(payload: dict, authorization: str | None = Header(default=None)):
-        expected = os.environ.get("HEAD_3D_API_KEY", "")
-        if expected and authorization != f"Bearer {expected}":
+        expected = os.environ.get("HEAD_3D_API_KEY", "").strip()
+        if not expected:
+            raise HTTPException(status_code=503, detail="set HEAD_3D_API_KEY before serving")
+        if authorization != f"Bearer {expected}":
             raise HTTPException(status_code=401, detail="unauthorized")
         image = payload.get("imageBase64")
         mime = str(payload.get("mimeType") or "image/jpeg")
