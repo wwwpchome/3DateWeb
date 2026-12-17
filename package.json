@@ -1,0 +1,27 @@
+{
+  "name": "portrait-date",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "predev": "node scripts/copy-draco.mjs",
+    "prebuild": "node scripts/copy-draco.mjs",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "tsx --test lib/dialogue/engine.test.ts lib/dialogue/validate.test.ts lib/dialogue/llm.test.ts lib/scene/ik.test.ts lib/scene/anchors.test.ts lib/scene/head.test.ts"
+  },
+  "dependencies": {
+    "next": "^15.5.7",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.30",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@types/three": "^0.170.0",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3"
+  }
+}

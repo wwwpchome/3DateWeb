@@ -1,0 +1,17 @@
+import { cpSync, existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const src = join(root, "node_modules/three/examples/jsm/libs/draco/gltf");
+const dest = join(root, "public/draco");
+
+if (!existsSync(src)) {
+  console.warn("skip draco copy: three decoder not installed yet");
+  process.exit(0);
+}
+
+mkdirSync(dest, { recursive: true });
+for (const file of ["draco_decoder.js", "draco_decoder.wasm", "draco_wasm_wrapper.js"]) {
+  cpSync(join(src, file), join(dest, file));
+}
